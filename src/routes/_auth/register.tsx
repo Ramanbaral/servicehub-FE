@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, createFileRoute } from '@tanstack/react-router'
-import { CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { AlertCircle, Eye, EyeOff, Lock, Mail, User } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -28,6 +28,8 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
+import { getApiErrorMessage } from '@/lib/api'
+import { registerUser } from '@/lib/auth'
 
 export const Route = createFileRoute('/_auth/register')({
   component: RegisterPage,
@@ -61,9 +63,10 @@ const registerSchema = z
 type RegisterFormValues = z.infer<typeof registerSchema>
 
 function RegisterPage() {
+  const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
@@ -77,12 +80,19 @@ function RegisterPage() {
   })
 
   async function onSubmit(values: RegisterFormValues) {
-    setStatusMessage(null)
-    // TODO: Replace with actual registration request
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    setStatusMessage(
-      `Account ready for ${values.fullName} (${values.email}). Connect your auth API to complete registration.`
-    )
+    setErrorMessage(null)
+    try {
+      await registerUser({
+        fullName: values.fullName,
+        email: values.email,
+        password: values.password,
+      })
+      void navigate({ to: '/dashboard' })
+    } catch (error) {
+      setErrorMessage(
+        getApiErrorMessage(error, 'Registration failed. Please try again.')
+      )
+    }
   }
 
   return (
@@ -110,11 +120,11 @@ function RegisterPage() {
             aria-labelledby="register-heading"
           >
             <FieldGroup>
-              {statusMessage && (
-                <Alert className="border-primary/30 bg-primary/5 text-foreground">
-                  <CheckCircle2 className="text-primary" aria-hidden="true" />
-                  <AlertTitle>Registration submitted</AlertTitle>
-                  <AlertDescription>{statusMessage}</AlertDescription>
+              {errorMessage && (
+                <Alert variant="destructive">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertTitle>Registration failed</AlertTitle>
+                  <AlertDescription>{errorMessage}</AlertDescription>
                 </Alert>
               )}
 
@@ -141,7 +151,7 @@ function RegisterPage() {
                           fieldState.invalid ? 'fullName-error' : undefined
                         }
                         onChange={(e) => {
-                          setStatusMessage(null)
+                          setErrorMessage(null)
                           field.onChange(e)
                         }}
                       />
@@ -182,7 +192,7 @@ function RegisterPage() {
                           fieldState.invalid ? 'email-error' : undefined
                         }
                         onChange={(e) => {
-                          setStatusMessage(null)
+                          setErrorMessage(null)
                           field.onChange(e)
                         }}
                       />
@@ -225,7 +235,7 @@ function RegisterPage() {
                             : 'password-hint'
                         }
                         onChange={(e) => {
-                          setStatusMessage(null)
+                          setErrorMessage(null)
                           field.onChange(e)
                           if (
                             form.formState.touchedFields.confirmPassword ||
@@ -291,7 +301,7 @@ function RegisterPage() {
                             : undefined
                         }
                         onChange={(e) => {
-                          setStatusMessage(null)
+                          setErrorMessage(null)
                           field.onChange(e)
                         }}
                       />

@@ -10,12 +10,33 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CustomerRouteImport } from './routes/_customer'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthRegisterRouteImport } from './routes/_auth/register'
+import { Route as CustomerDashboardRouteImport } from './routes/_customer/dashboard'
+import { Route as CustomerProfileRouteImport } from './routes/_customer/profile'
+import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminBookingsRouteImport } from './routes/admin/bookings'
+import { Route as AdminServicesRouteImport } from './routes/admin/services'
+import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as CustomerBookingsIndexRouteImport } from './routes/_customer/bookings/index'
+import { Route as CustomerBookingsBookingIdRouteImport } from './routes/_customer/bookings/$bookingId'
+import { Route as CustomerServicesIndexRouteImport } from './routes/_customer/services/index'
+import { Route as CustomerServicesServiceIdRouteImport } from './routes/_customer/services/$serviceId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomerRoute = CustomerRouteImport.update({
+  id: '/_customer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
@@ -28,33 +49,163 @@ const AuthRegisterRoute = AuthRegisterRouteImport.update({
   path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CustomerDashboardRoute = CustomerDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => CustomerRoute,
+} as any)
+const CustomerProfileRoute = CustomerProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => CustomerRoute,
+} as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBookingsRoute = AdminBookingsRouteImport.update({
+  id: '/bookings',
+  path: '/bookings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminServicesRoute = AdminServicesRouteImport.update({
+  id: '/services',
+  path: '/services',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRoute,
+} as any)
+const CustomerBookingsIndexRoute = CustomerBookingsIndexRouteImport.update({
+  id: '/bookings/',
+  path: '/bookings/',
+  getParentRoute: () => CustomerRoute,
+} as any)
+const CustomerBookingsBookingIdRoute =
+  CustomerBookingsBookingIdRouteImport.update({
+    id: '/bookings/$bookingId',
+    path: '/bookings/$bookingId',
+    getParentRoute: () => CustomerRoute,
+  } as any)
+const CustomerServicesIndexRoute = CustomerServicesIndexRouteImport.update({
+  id: '/services/',
+  path: '/services/',
+  getParentRoute: () => CustomerRoute,
+} as any)
+const CustomerServicesServiceIdRoute =
+  CustomerServicesServiceIdRouteImport.update({
+    id: '/services/$serviceId',
+    path: '/services/$serviceId',
+    getParentRoute: () => CustomerRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteWithChildren
   '/login': typeof AuthLoginRoute
   '/register': typeof AuthRegisterRoute
+  '/dashboard': typeof CustomerDashboardRoute
+  '/profile': typeof CustomerProfileRoute
+  '/admin/bookings': typeof AdminBookingsRoute
+  '/admin/services': typeof AdminServicesRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/': typeof AdminIndexRoute
+  '/bookings/$bookingId': typeof CustomerBookingsBookingIdRoute
+  '/services/$serviceId': typeof CustomerServicesServiceIdRoute
+  '/bookings/': typeof CustomerBookingsIndexRoute
+  '/services/': typeof CustomerServicesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof AuthLoginRoute
   '/register': typeof AuthRegisterRoute
+  '/dashboard': typeof CustomerDashboardRoute
+  '/profile': typeof CustomerProfileRoute
+  '/admin/bookings': typeof AdminBookingsRoute
+  '/admin/services': typeof AdminServicesRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin': typeof AdminIndexRoute
+  '/bookings/$bookingId': typeof CustomerBookingsBookingIdRoute
+  '/services/$serviceId': typeof CustomerServicesServiceIdRoute
+  '/bookings': typeof CustomerBookingsIndexRoute
+  '/services': typeof CustomerServicesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_customer': typeof CustomerRouteWithChildren
+  '/admin': typeof AdminRouteWithChildren
   '/_auth/login': typeof AuthLoginRoute
   '/_auth/register': typeof AuthRegisterRoute
+  '/_customer/dashboard': typeof CustomerDashboardRoute
+  '/_customer/profile': typeof CustomerProfileRoute
+  '/admin/bookings': typeof AdminBookingsRoute
+  '/admin/services': typeof AdminServicesRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/': typeof AdminIndexRoute
+  '/_customer/bookings/$bookingId': typeof CustomerBookingsBookingIdRoute
+  '/_customer/services/$serviceId': typeof CustomerServicesServiceIdRoute
+  '/_customer/bookings/': typeof CustomerBookingsIndexRoute
+  '/_customer/services/': typeof CustomerServicesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/register'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/login'
+    | '/register'
+    | '/dashboard'
+    | '/profile'
+    | '/admin/bookings'
+    | '/admin/services'
+    | '/admin/users'
+    | '/admin/'
+    | '/bookings/$bookingId'
+    | '/services/$serviceId'
+    | '/bookings/'
+    | '/services/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/register'
-  id: '__root__' | '/' | '/_auth/login' | '/_auth/register'
+  to:
+    | '/'
+    | '/login'
+    | '/register'
+    | '/dashboard'
+    | '/profile'
+    | '/admin/bookings'
+    | '/admin/services'
+    | '/admin/users'
+    | '/admin'
+    | '/bookings/$bookingId'
+    | '/services/$serviceId'
+    | '/bookings'
+    | '/services'
+  id:
+    | '__root__'
+    | '/'
+    | '/_customer'
+    | '/admin'
+    | '/_auth/login'
+    | '/_auth/register'
+    | '/_customer/dashboard'
+    | '/_customer/profile'
+    | '/admin/bookings'
+    | '/admin/services'
+    | '/admin/users'
+    | '/admin/'
+    | '/_customer/bookings/$bookingId'
+    | '/_customer/services/$serviceId'
+    | '/_customer/bookings/'
+    | '/_customer/services/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CustomerRoute: typeof CustomerRouteWithChildren
+  AdminRoute: typeof AdminRouteWithChildren
   AuthLoginRoute: typeof AuthLoginRoute
   AuthRegisterRoute: typeof AuthRegisterRoute
 }
@@ -66,6 +217,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_customer': {
+      id: '/_customer'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof CustomerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_auth/login': {
@@ -82,11 +247,121 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_customer/dashboard': {
+      id: '/_customer/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof CustomerDashboardRouteImport
+      parentRoute: typeof CustomerRoute
+    }
+    '/_customer/profile': {
+      id: '/_customer/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof CustomerProfileRouteImport
+      parentRoute: typeof CustomerRoute
+    }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/bookings': {
+      id: '/admin/bookings'
+      path: '/bookings'
+      fullPath: '/admin/bookings'
+      preLoaderRoute: typeof AdminBookingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/services': {
+      id: '/admin/services'
+      path: '/services'
+      fullPath: '/admin/services'
+      preLoaderRoute: typeof AdminServicesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_customer/bookings/': {
+      id: '/_customer/bookings/'
+      path: '/bookings'
+      fullPath: '/bookings/'
+      preLoaderRoute: typeof CustomerBookingsIndexRouteImport
+      parentRoute: typeof CustomerRoute
+    }
+    '/_customer/bookings/$bookingId': {
+      id: '/_customer/bookings/$bookingId'
+      path: '/bookings/$bookingId'
+      fullPath: '/bookings/$bookingId'
+      preLoaderRoute: typeof CustomerBookingsBookingIdRouteImport
+      parentRoute: typeof CustomerRoute
+    }
+    '/_customer/services/': {
+      id: '/_customer/services/'
+      path: '/services'
+      fullPath: '/services/'
+      preLoaderRoute: typeof CustomerServicesIndexRouteImport
+      parentRoute: typeof CustomerRoute
+    }
+    '/_customer/services/$serviceId': {
+      id: '/_customer/services/$serviceId'
+      path: '/services/$serviceId'
+      fullPath: '/services/$serviceId'
+      preLoaderRoute: typeof CustomerServicesServiceIdRouteImport
+      parentRoute: typeof CustomerRoute
+    }
   }
 }
 
+interface CustomerRouteChildren {
+  CustomerDashboardRoute: typeof CustomerDashboardRoute
+  CustomerProfileRoute: typeof CustomerProfileRoute
+  CustomerBookingsBookingIdRoute: typeof CustomerBookingsBookingIdRoute
+  CustomerServicesServiceIdRoute: typeof CustomerServicesServiceIdRoute
+  CustomerBookingsIndexRoute: typeof CustomerBookingsIndexRoute
+  CustomerServicesIndexRoute: typeof CustomerServicesIndexRoute
+}
+
+const CustomerRouteChildren: CustomerRouteChildren = {
+  CustomerDashboardRoute: CustomerDashboardRoute,
+  CustomerProfileRoute: CustomerProfileRoute,
+  CustomerBookingsBookingIdRoute: CustomerBookingsBookingIdRoute,
+  CustomerServicesServiceIdRoute: CustomerServicesServiceIdRoute,
+  CustomerBookingsIndexRoute: CustomerBookingsIndexRoute,
+  CustomerServicesIndexRoute: CustomerServicesIndexRoute,
+}
+
+const CustomerRouteWithChildren = CustomerRoute._addFileChildren(
+  CustomerRouteChildren,
+)
+
+interface AdminRouteChildren {
+  AdminBookingsRoute: typeof AdminBookingsRoute
+  AdminServicesRoute: typeof AdminServicesRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminBookingsRoute: AdminBookingsRoute,
+  AdminServicesRoute: AdminServicesRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminIndexRoute: AdminIndexRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CustomerRoute: CustomerRouteWithChildren,
+  AdminRoute: AdminRouteWithChildren,
   AuthLoginRoute: AuthLoginRoute,
   AuthRegisterRoute: AuthRegisterRoute,
 }

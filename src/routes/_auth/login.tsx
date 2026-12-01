@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, createFileRoute } from '@tanstack/react-router'
-import { CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -27,6 +27,8 @@ import {
     InputGroupButton,
     InputGroupInput,
 } from '@/components/ui/input-group'
+import { getApiErrorMessage } from '@/lib/api'
+import { loginUser } from '@/lib/auth'
 
 export const Route = createFileRoute('/_auth/login')({
     component: LoginPage,
@@ -46,8 +48,9 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>
 
 function LoginPage() {
+    const navigate = useNavigate()
     const [showPassword, setShowPassword] = useState(false)
-    const [statusMessage, setStatusMessage] = useState<string | null>(null)
+    const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
     const form = useForm<LoginFormValues>({
         resolver: zodResolver(loginSchema),
@@ -59,12 +62,15 @@ function LoginPage() {
     })
 
     async function onSubmit(values: LoginFormValues) {
-        setStatusMessage(null)
-        // TODO: Replace with actual authentication request
-        await new Promise((resolve) => setTimeout(resolve, 400))
-        setStatusMessage(
-            `Signed in as ${values.email}. Connect your auth API to complete login.`
-        )
+        setErrorMessage(null)
+        try {
+            const user = await loginUser(values)
+            void navigate({ to: user.role === 'ADMIN' ? '/admin' : '/dashboard' })
+        } catch (error) {
+            setErrorMessage(
+                getApiErrorMessage(error, 'Sign in failed. Please try again.')
+            )
+        }
     }
 
     return (
@@ -92,11 +98,11 @@ function LoginPage() {
                         aria-labelledby="login-heading"
                     >
                         <FieldGroup>
-                            {statusMessage && (
-                                <Alert className="border-primary/30 bg-primary/5 text-foreground">
-                                    <CheckCircle2 className="text-primary" aria-hidden="true" />
-                                    <AlertTitle>Login submitted</AlertTitle>
-                                    <AlertDescription>{statusMessage}</AlertDescription>
+                            {errorMessage && (
+                                <Alert variant="destructive">
+                                    <AlertCircle aria-hidden="true" />
+                                    <AlertTitle>Sign in failed</AlertTitle>
+                                    <AlertDescription>{errorMessage}</AlertDescription>
                                 </Alert>
                             )}
 
@@ -126,7 +132,7 @@ function LoginPage() {
                                                     fieldState.invalid ? 'email-error' : undefined
                                                 }
                                                 onChange={(e) => {
-                                                    setStatusMessage(null)
+                                                    setErrorMessage(null)
                                                     field.onChange(e)
                                                 }}
                                             />
@@ -164,7 +170,7 @@ function LoginPage() {
                                                     fieldState.invalid ? 'password-error' : undefined
                                                 }
                                                 onChange={(e) => {
-                                                    setStatusMessage(null)
+                                                    setErrorMessage(null)
                                                     field.onChange(e)
                                                 }}
                                             />
