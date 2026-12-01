@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { CheckCircle2, Eye, EyeOff, Leaf, Lock, Mail } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 
