@@ -2,6 +2,17 @@
 
 A modern service booking and administration web application built with React 19, TypeScript, TanStack Router, Tailwind CSS v4, and a centralized Axios API layer integrated with FastAPI backend.
 
+Live: [https://servicehub12.netlify.app/login](https://servicehub12.netlify.app)
+
+Test Credentials: 
+   Role: Customer
+   email: test@test.com
+   password: password 
+
+   Role: Admin
+   email: admin@admin.com
+   password: admin123
+
 ---
 
 ## Features
