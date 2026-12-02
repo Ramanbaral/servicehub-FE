@@ -116,16 +116,6 @@ function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <Alert className="border-emerald-200/70 bg-emerald-500/5 dark:border-emerald-800/50">
-        <Info className="text-emerald-600" aria-hidden="true" />
-        <AlertTitle>Derived from booking records</AlertTitle>
-        <AlertDescription>
-          The backend OpenAPI specification does not expose a dedicated users
-          directory endpoint. This view lists unique customers derived from
-          recent booking records.
-        </AlertDescription>
-      </Alert>
-
       <Card className="border-emerald-200/70 dark:border-emerald-800/50">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
