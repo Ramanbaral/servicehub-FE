@@ -5,22 +5,24 @@ export type UserRole = z.infer<typeof userRoleSchema>
 
 export const rawUserSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
+  full_name: z.string().optional(),
   fullName: z.string().optional(),
   name: z.string().optional(),
   email: z.string(),
   role: userRoleSchema,
+  created_at: z.string().optional(),
+  createdAt: z.string().optional(),
 })
 
 export const currentUserSchema = rawUserSchema.transform((u) => ({
   id: u.id,
-  fullName: (u.fullName || u.name || u.email).trim(),
+  fullName: (u.full_name || u.fullName || u.name || u.email).trim(),
   email: u.email,
   role: u.role,
+  createdAt: u.created_at || u.createdAt || '',
 }))
 
 export type CurrentUser = z.infer<typeof currentUserSchema>
-
-export const usersListSchema = z.array(currentUserSchema)
 
 export const bookingStatusSchema = z.enum([
   'PENDING',
@@ -33,83 +35,67 @@ export type BookingStatus = z.infer<typeof bookingStatusSchema>
 
 export const rawBookingSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
-  serviceId: z.union([z.string(), z.number()]).transform(String).optional(),
-  serviceTitle: z.string().optional(),
-  serviceName: z.string().optional(),
-  serviceCategory: z.string().nullable().optional(),
-  serviceDescription: z.string().nullable().optional(),
-  customerId: z.union([z.string(), z.number()]).transform(String).optional(),
-  customerName: z.string().optional(),
-  customerEmail: z.string().optional(),
-  customer: z
-    .object({
-      id: z.union([z.string(), z.number()]).transform(String).optional(),
-      fullName: z.string().optional(),
-      name: z.string().optional(),
-      email: z.string().optional(),
-    })
-    .optional(),
-  user: z
-    .object({
-      id: z.union([z.string(), z.number()]).transform(String).optional(),
-      fullName: z.string().optional(),
-      name: z.string().optional(),
-      email: z.string().optional(),
-    })
-    .optional(),
+  scheduled_at: z.string().optional(),
+  scheduledAt: z.string().optional(),
+  status: bookingStatusSchema,
+  total_price: z.union([z.string(), z.number()]).optional(),
+  totalPrice: z.coerce.number().optional(),
+  price: z.coerce.number().optional(),
+  notes: z.string().nullable().optional(),
+  created_at: z.string().optional(),
+  createdAt: z.string().optional(),
+  updated_at: z.string().optional(),
+  updatedAt: z.string().optional(),
   service: z
     .object({
       id: z.union([z.string(), z.number()]).transform(String).optional(),
-      title: z.string().optional(),
       name: z.string().optional(),
+      title: z.string().optional(),
       category: z.string().nullable().optional(),
-      description: z.string().nullable().optional(),
-      price: z.coerce.number().optional(),
+      price: z.union([z.string(), z.number()]).optional(),
     })
     .optional(),
-  scheduledAt: z.string().optional(),
-  bookingDate: z.string().optional(),
-  date: z.string().optional(),
-  timeSlot: z.string().optional(),
-  price: z.coerce.number().optional(),
-  totalPrice: z.coerce.number().optional(),
-  amount: z.coerce.number().optional(),
-  status: bookingStatusSchema,
-  notes: z.string().nullable().optional(),
-  createdAt: z.string().optional(),
-  updatedAt: z.string().optional(),
+  customer: z
+    .object({
+      id: z.union([z.string(), z.number()]).transform(String).optional(),
+      email: z.string().optional(),
+      full_name: z.string().optional(),
+      fullName: z.string().optional(),
+      name: z.string().optional(),
+    })
+    .optional(),
 })
 
-export const bookingSchema = rawBookingSchema.transform((b) => ({
-  id: b.id,
-  serviceId: b.serviceId ?? b.service?.id,
-  serviceTitle:
-    b.serviceTitle ||
-    b.serviceName ||
-    b.service?.title ||
-    b.service?.name ||
-    'Booked Service',
-  serviceCategory: b.serviceCategory ?? b.service?.category ?? null,
-  serviceDescription: b.serviceDescription ?? b.service?.description ?? null,
-  customerId: b.customerId ?? b.customer?.id ?? b.user?.id,
-  customerName:
-    b.customerName ||
-    b.customer?.fullName ||
-    b.customer?.name ||
-    b.user?.fullName ||
-    b.user?.name ||
-    'Customer',
-  customerEmail:
-    b.customerEmail || b.customer?.email || b.user?.email || '',
-  scheduledAt: b.scheduledAt || b.bookingDate || b.date || b.createdAt || '',
-  timeSlot: b.timeSlot,
-  price: b.totalPrice ?? b.price ?? b.amount ?? b.service?.price ?? 0,
-  status: b.status,
-  notes: b.notes ?? null,
-  createdAt: b.createdAt || b.scheduledAt || b.bookingDate || b.date || '',
-  updatedAt:
-    b.updatedAt || b.createdAt || b.scheduledAt || b.bookingDate || b.date || '',
-}))
+export const bookingSchema = rawBookingSchema.transform((b) => {
+  const parsedPrice = Number(
+    b.total_price ?? b.totalPrice ?? b.price ?? b.service?.price ?? 0
+  )
+  const scheduledAt = b.scheduled_at || b.scheduledAt || b.created_at || ''
+  const createdAt = b.created_at || b.createdAt || scheduledAt
+  const updatedAt = b.updated_at || b.updatedAt || createdAt
+
+  return {
+    id: b.id,
+    serviceId: b.service?.id,
+    serviceTitle: b.service?.name || b.service?.title || 'Booked Service',
+    serviceCategory: b.service?.category ?? null,
+    serviceDescription: null as string | null,
+    customerId: b.customer?.id,
+    customerName:
+      b.customer?.full_name ||
+      b.customer?.fullName ||
+      b.customer?.name ||
+      'Customer',
+    customerEmail: b.customer?.email || '',
+    scheduledAt,
+    timeSlot: undefined as string | undefined,
+    price: Number.isFinite(parsedPrice) ? parsedPrice : 0,
+    status: b.status,
+    notes: b.notes ?? null,
+    createdAt,
+    updatedAt,
+  }
+})
 
 export type Booking = z.infer<typeof bookingSchema>
 
@@ -129,10 +115,13 @@ export type BookingStatusFilter = z.infer<typeof bookingStatusFilterSchema>
 export const bookingsSearchSchema = z.object({
   status: bookingStatusFilterSchema.optional().catch(undefined),
   search: z.string().optional().catch(undefined),
-  sortBy: z.enum(['createdAt', 'scheduledAt']).optional().catch(undefined),
+  sortBy: z
+    .enum(['createdAt', 'scheduledAt', 'totalPrice'])
+    .optional()
+    .catch(undefined),
   sortOrder: z.enum(['asc', 'desc']).optional().catch(undefined),
   page: z.coerce.number().int().min(1).optional().catch(undefined),
-  limit: z.coerce.number().int().min(1).max(50).optional().catch(undefined),
+  limit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 })
 
 export type BookingsSearchParams = z.infer<typeof bookingsSearchSchema>
@@ -157,39 +146,43 @@ export type BookingsFilterFormValues = z.infer<typeof bookingsFilterFormSchema>
 
 export const rawServiceSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
-  title: z.string().optional(),
+  created_by: z.union([z.string(), z.number()]).transform(String).optional(),
   name: z.string().optional(),
+  title: z.string().optional(),
   description: z.string().nullable().optional(),
   category: z.string().nullable().optional(),
-  price: z.coerce.number(),
-  durationMinutes: z.coerce.number().optional(),
-  isActive: z.boolean().optional(),
-  available: z.boolean().optional(),
+  price: z.union([z.string(), z.number()]),
+  duration_minutes: z.coerce.number().int().optional(),
+  durationMinutes: z.coerce.number().int().optional(),
+  is_available: z.boolean().optional(),
   isAvailable: z.boolean().optional(),
-  status: z.string().optional(),
+  is_active: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  created_at: z.string().optional(),
   createdAt: z.string().optional(),
+  updated_at: z.string().optional(),
   updatedAt: z.string().optional(),
 })
 
 export const serviceSchema = rawServiceSchema.transform((s) => {
-  const normalizedStatus = s.status?.toUpperCase()
-  const isAvailable =
-    s.isActive !== false &&
-    s.available !== false &&
-    s.isAvailable !== false &&
-    normalizedStatus !== 'INACTIVE' &&
-    normalizedStatus !== 'UNAVAILABLE'
+  const parsedPrice = Number(s.price)
+  const isAvailable = s.is_available ?? s.isAvailable ?? true
+  const isActive = s.is_active ?? s.isActive ?? true
+  const createdAt = s.created_at ?? s.createdAt ?? ''
+  const updatedAt = s.updated_at ?? s.updatedAt ?? createdAt
 
   return {
     id: s.id,
-    title: s.title || s.name || 'Service',
-    description: s.description ?? null,
+    createdBy: s.created_by ?? '',
+    title: s.name || s.title || 'Service',
+    description: s.description ?? '',
     category: s.category ?? null,
-    price: s.price,
-    durationMinutes: s.durationMinutes,
+    price: Number.isFinite(parsedPrice) ? parsedPrice : 0,
+    durationMinutes: s.duration_minutes ?? s.durationMinutes ?? 60,
     isAvailable,
-    createdAt: s.createdAt ?? '',
-    updatedAt: s.updatedAt || s.createdAt || '',
+    isActive,
+    createdAt,
+    updatedAt,
   }
 })
 
@@ -212,7 +205,7 @@ export const servicesSearchSchema = z.object({
   sortBy: z.enum(['createdAt', 'price', 'title']).optional().catch(undefined),
   sortOrder: z.enum(['asc', 'desc']).optional().catch(undefined),
   page: z.coerce.number().int().min(1).optional().catch(undefined),
-  limit: z.coerce.number().int().min(1).max(50).optional().catch(undefined),
+  limit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 })
 
 export type ServicesSearchParams = z.infer<typeof servicesSearchSchema>
@@ -228,7 +221,10 @@ export type ServiceSortOption = z.infer<typeof serviceSortOptionSchema>
 
 export const servicesFilterFormSchema = z
   .object({
-    search: z.string().trim().max(100, 'Search query must be 100 characters or fewer.'),
+    search: z
+      .string()
+      .trim()
+      .max(120, 'Search query must be 120 characters or fewer.'),
     category: z.string(),
     minPrice: z
       .string()
@@ -260,7 +256,7 @@ export const servicesFilterFormSchema = z
 
 export type ServicesFilterFormValues = z.infer<typeof servicesFilterFormSchema>
 
-export const paginatedServicesMetaSchema = z.object({
+export const paginatedMetaSchema = z.object({
   total: z.coerce.number().int().nonnegative(),
   page: z.coerce.number().int().min(1),
   limit: z.coerce.number().int().min(1),
@@ -269,7 +265,7 @@ export const paginatedServicesMetaSchema = z.object({
 
 export const paginatedServicesResponseSchema = z.object({
   services: servicesListSchema,
-  meta: paginatedServicesMetaSchema,
+  meta: paginatedMetaSchema,
   categories: z.array(z.string()).optional(),
 })
 
@@ -279,21 +275,12 @@ export type PaginatedServicesResponse = z.infer<
 
 export const paginatedBookingsResponseSchema = z.object({
   bookings: bookingsListSchema,
-  meta: paginatedServicesMetaSchema,
+  meta: paginatedMetaSchema,
 })
 
 export type PaginatedBookingsResponse = z.infer<
   typeof paginatedBookingsResponseSchema
 >
-
-export const cancelBookingSchema = z.object({
-  reason: z
-    .string()
-    .trim()
-    .max(300, 'Cancellation reason must be 300 characters or fewer.'),
-})
-
-export type CancelBookingFormValues = z.infer<typeof cancelBookingSchema>
 
 export function combineBookingDateAndTime(date: Date, time24: string): Date {
   const [hoursStr, minutesStr] = time24.split(':')
@@ -332,7 +319,7 @@ export const createBookingFormSchema = z
     notes: z
       .string()
       .trim()
-      .max(500, 'Booking notes must be 500 characters or fewer.'),
+      .max(1000, 'Booking notes must be 1000 characters or fewer.'),
   })
   .refine(
     (data) => {
@@ -354,8 +341,7 @@ export type CreateBookingParsedValues = z.infer<typeof createBookingFormSchema>
 export const createBookingPayloadSchema = z.object({
   serviceId: z.string().min(1),
   scheduledAt: z.string().min(1),
-  timeSlot: z.string().min(1),
-  notes: z.string().max(500).optional(),
+  notes: z.string().max(1000).optional(),
 })
 
 export type CreateBookingPayload = z.infer<typeof createBookingPayloadSchema>
@@ -377,7 +363,7 @@ export const adminServicesSearchSchema = z.object({
   sortBy: z.enum(['createdAt', 'price', 'title']).optional().catch(undefined),
   sortOrder: z.enum(['asc', 'desc']).optional().catch(undefined),
   page: z.coerce.number().int().min(1).optional().catch(undefined),
-  limit: z.coerce.number().int().min(1).max(50).optional().catch(undefined),
+  limit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 })
 
 export type AdminServicesSearchParams = z.infer<
@@ -388,7 +374,7 @@ export const adminServicesFilterFormSchema = z.object({
   search: z
     .string()
     .trim()
-    .max(100, 'Search query must be 100 characters or fewer.'),
+    .max(120, 'Search query must be 120 characters or fewer.'),
   category: z.string(),
   status: adminServicesStatusFilterSchema,
   sort: serviceSortOptionSchema,
@@ -402,24 +388,30 @@ export const serviceFormSchema = z.object({
   title: z
     .string()
     .trim()
-    .min(3, 'Service title must be at least 3 characters.')
-    .max(100, 'Service title must be 100 characters or fewer.'),
+    .min(2, 'Service title must be at least 2 characters.')
+    .max(120, 'Service title must be 120 characters or fewer.'),
   category: z
     .string()
     .trim()
-    .min(2, 'Category must be at least 2 characters.')
-    .max(60, 'Category must be 60 characters or fewer.'),
+    .max(100, 'Category must be 100 characters or fewer.'),
   price: z.coerce
     .number({
       error: () => 'Please enter a valid price.',
     })
-    .positive('Price must be greater than $0.00.')
+    .min(0, 'Price must be $0.00 or greater.')
     .max(100000, 'Price must be $100,000 or less.')
     .transform((n) => Math.round(n * 100) / 100),
+  durationMinutes: z.coerce
+    .number({
+      error: () => 'Please enter a valid duration in minutes.',
+    })
+    .int('Duration must be a whole number of minutes.')
+    .min(1, 'Duration must be at least 1 minute.')
+    .max(1440, 'Duration must be 1440 minutes or fewer.'),
   description: z
     .string()
     .trim()
-    .min(10, 'Description must be at least 10 characters.')
+    .min(1, 'Please enter a service description.')
     .max(2000, 'Description must be 2000 characters or fewer.'),
   isAvailable: z.boolean(),
 })
@@ -449,7 +441,7 @@ export const adminBookingsSearchSchema = z.object({
   sortBy: z.enum(['createdAt', 'scheduledAt']).optional().catch(undefined),
   sortOrder: z.enum(['asc', 'desc']).optional().catch(undefined),
   page: z.coerce.number().int().min(1).optional().catch(undefined),
-  limit: z.coerce.number().int().min(1).max(50).optional().catch(undefined),
+  limit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 })
 
 export type AdminBookingsSearchParams = z.infer<
@@ -468,15 +460,3 @@ export const adminBookingsFilterFormSchema = z.object({
 export type AdminBookingsFilterFormValues = z.infer<
   typeof adminBookingsFilterFormSchema
 >
-
-export const adminBookingStatusNoteSchema = z.object({
-  reason: z
-    .string()
-    .trim()
-    .max(300, 'Admin note must be 300 characters or fewer.'),
-})
-
-export type AdminBookingStatusNoteValues = z.infer<
-  typeof adminBookingStatusNoteSchema
->
-

@@ -1,25 +1,15 @@
-import axios from 'axios'
-import { format } from 'date-fns'
-
-import { api } from '@/lib/api'
-import { USE_DUMMY_BACKEND } from '@/lib/auth'
 import {
-  createMockService,
-  deleteMockService,
-  getAllMockServices,
-  getMockBookingById,
-  getMockBookings,
-  getMockUsers,
-  mockDelay,
-  updateMockBookingStatus,
-  updateMockService,
-} from '@/lib/mock-db'
+  type ListServicesQuery,
+  adminBookingsApi,
+  bookingsApi,
+  isNotFoundError,
+  servicesApi,
+} from '@/lib/api'
 import {
   type AdminBookingsSearchParams,
   type AdminServicesSearchParams,
   type Booking,
   type BookingStatus,
-  type CurrentUser,
   type PaginatedBookingsResponse,
   type PaginatedServicesResponse,
   type Service,
@@ -30,7 +20,6 @@ import {
   paginatedServicesResponseSchema,
   serviceSchema,
   servicesListSchema,
-  usersListSchema,
 } from '@/lib/schemas'
 
 export const ALLOWED_STATUS_TRANSITIONS: Record<
@@ -44,333 +33,149 @@ export const ALLOWED_STATUS_TRANSITIONS: Record<
   CANCELLED: [],
 }
 
-function unwrapListPayload(data: unknown, keys: string[]): unknown[] {
-  if (Array.isArray(data)) {
-    return data
-  }
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>
-    for (const key of keys) {
-      if (Array.isArray(record[key])) {
-        return record[key] as unknown[]
-      }
-      if (record[key] && typeof record[key] === 'object') {
-        const nested = record[key] as Record<string, unknown>
-        for (const nestedKey of keys) {
-          if (Array.isArray(nested[nestedKey])) {
-            return nested[nestedKey] as unknown[]
-          }
-        }
-      }
-    }
-  }
-  return []
+function mapServiceSortField(
+  sortBy?: AdminServicesSearchParams['sortBy']
+): ListServicesQuery['sort_by'] {
+  if (sortBy === 'price') return 'price'
+  if (sortBy === 'title') return 'name'
+  return 'created_at'
 }
 
-function unwrapSinglePayload(data: unknown, keys: string[]): unknown {
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>
-    for (const key of keys) {
-      if (record[key] && typeof record[key] === 'object') {
-        return record[key]
-      }
-    }
+function getLocalDayBoundsIso(dateStr: string): {
+  date_from: string
+  date_to: string
+} | null {
+  const [year, month, day] = dateStr.split('-').map(Number)
+  if (!year || !month || !day) return null
+  const start = new Date(year, month - 1, day, 0, 0, 0, 0)
+  const end = new Date(year, month - 1, day, 23, 59, 59, 999)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return null
   }
-  return data
+  return {
+    date_from: start.toISOString(),
+    date_to: end.toISOString(),
+  }
 }
 
-export async function fetchAdminBookings(): Promise<Booking[]> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(240)
-    return [...getMockBookings()].sort((a, b) => {
-      const aTime = Date.parse(a.createdAt || a.scheduledAt || '') || 0
-      const bTime = Date.parse(b.createdAt || b.scheduledAt || '') || 0
-      return bTime - aTime
-    })
-  }
-
-  const response = await api.get<unknown>('/admin/bookings', {
-    params: { page: 1, limit: 100, sortBy: 'createdAt', order: 'desc' },
-  })
-  const items = unwrapListPayload(response.data, [
-    'bookings',
-    'items',
-    'data',
-    'results',
-  ])
-  const parsed = bookingsListSchema.parse(items)
-  return [...parsed].sort((a, b) => {
-    const aTime = Date.parse(a.createdAt || a.scheduledAt || '') || 0
-    const bTime = Date.parse(b.createdAt || b.scheduledAt || '') || 0
-    return bTime - aTime
-  })
+export interface AdminBookingsOverviewResult {
+  bookings: Booking[]
+  totalCount: number
 }
 
-export async function fetchAdminServices(): Promise<Service[]> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(200)
-    return getAllMockServices()
-  }
-
-  const response = await api.get<unknown>('/services', {
-    params: { limit: 100, includeInactive: true },
+export async function fetchAdminBookings(): Promise<AdminBookingsOverviewResult> {
+  const response = await adminBookingsApi.listAllBookings({
+    page: 1,
+    size: 100,
+    sort_by: 'created_at',
+    sort_order: 'desc',
   })
-  const items = unwrapListPayload(response.data, [
-    'services',
-    'items',
-    'data',
-    'results',
-  ])
-  return servicesListSchema.parse(items)
+
+  return {
+    bookings: bookingsListSchema.parse(response.items),
+    totalCount: response.total,
+  }
+}
+
+export interface AdminServicesOverviewResult {
+  services: Service[]
+  totalCount: number
+}
+
+export async function fetchAdminServices(): Promise<AdminServicesOverviewResult> {
+  const response = await servicesApi.listServices({
+    page: 1,
+    size: 100,
+    sort_by: 'created_at',
+    sort_order: 'desc',
+  })
+
+  return {
+    services: servicesListSchema.parse(response.items),
+    totalCount: response.total,
+  }
 }
 
 export async function fetchAdminServicesPage(
   params: AdminServicesSearchParams
 ): Promise<PaginatedServicesResponse> {
   const page = params.page ?? 1
-  const limit = params.limit ?? 8
-  const sortBy = params.sortBy ?? 'createdAt'
-  const sortOrder = params.sortOrder ?? 'desc'
+  const size = params.limit ?? 8
   const status = params.status ?? 'all'
 
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(220)
-    const all = getAllMockServices()
-    const categories = Array.from(
-      new Set(
-        all
-          .map((s) => s.category)
-          .filter((c): c is string => Boolean(c && c.trim()))
-      )
-    ).sort((a, b) => a.localeCompare(b))
-
-    const keyword = params.search?.trim().toLowerCase() ?? ''
-    const filtered = all.filter((service) => {
-      if (status === 'active' && !service.isAvailable) return false
-      if (status === 'inactive' && service.isAvailable) return false
-      if (
-        params.category &&
-        params.category !== 'all' &&
-        service.category?.toLowerCase() !== params.category.toLowerCase()
-      ) {
-        return false
-      }
-      if (keyword) {
-        const haystack = [
-          service.title,
-          service.description ?? '',
-          service.category ?? '',
-        ]
-          .join(' ')
-          .toLowerCase()
-        if (!haystack.includes(keyword)) return false
-      }
-      return true
-    })
-
-    const sorted = [...filtered].sort((a, b) => {
-      let cmp = 0
-      if (sortBy === 'price') {
-        cmp = a.price - b.price
-      } else if (sortBy === 'title') {
-        cmp = a.title.localeCompare(b.title)
-      } else {
-        const aTime = Date.parse(a.createdAt || a.updatedAt || '') || 0
-        const bTime = Date.parse(b.createdAt || b.updatedAt || '') || 0
-        cmp = aTime - bTime
-      }
-      return sortOrder === 'asc' ? cmp : -cmp
-    })
-
-    const total = sorted.length
-    const totalPages = Math.max(1, Math.ceil(total / limit))
-    const safePage = Math.min(page, totalPages)
-    const start = (safePage - 1) * limit
-
-    return paginatedServicesResponseSchema.parse({
-      services: sorted.slice(start, start + limit),
-      meta: {
-        total,
-        page: safePage,
-        limit,
-        totalPages,
-      },
-      categories,
-    })
-  }
-
-  const queryParams: Record<string, unknown> = {
+  const response = await servicesApi.listServices({
     page,
-    limit,
-    sortBy,
-    sortOrder,
-    includeInactive: true,
-  }
-  if (params.search?.trim()) queryParams.search = params.search.trim()
-  if (params.category && params.category !== 'all') {
-    queryParams.category = params.category
-  }
-  if (status === 'active') {
-    queryParams.isActive = true
-    queryParams.availableOnly = true
-  } else if (status === 'inactive') {
-    queryParams.isActive = false
-  }
-
-  const response = await api.get<unknown>('/services', { params: queryParams })
-  const raw = response.data
-  const items = unwrapListPayload(raw, ['services', 'items', 'data', 'results'])
-  const record =
-    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const metaRecord =
-    record.meta && typeof record.meta === 'object'
-      ? (record.meta as Record<string, unknown>)
-      : record.pagination && typeof record.pagination === 'object'
-        ? (record.pagination as Record<string, unknown>)
-        : {}
-
-  const total =
-    typeof metaRecord.total === 'number'
-      ? metaRecord.total
-      : typeof record.total === 'number'
-        ? record.total
-        : items.length
-  const totalPages =
-    typeof metaRecord.totalPages === 'number'
-      ? Math.max(1, metaRecord.totalPages)
-      : Math.max(1, Math.ceil(total / limit))
-  const categories = Array.isArray(record.categories)
-    ? record.categories.filter((c): c is string => typeof c === 'string')
-    : undefined
+    size,
+    sort_by: mapServiceSortField(params.sortBy),
+    sort_order: params.sortOrder ?? 'desc',
+    search: params.search?.trim() || undefined,
+    category:
+      params.category && params.category !== 'all'
+        ? params.category
+        : undefined,
+    is_active:
+      status === 'active' ? true : status === 'inactive' ? false : undefined,
+  })
 
   return paginatedServicesResponseSchema.parse({
-    services: items,
+    services: response.items,
     meta: {
-      total,
-      page: typeof metaRecord.page === 'number' ? metaRecord.page : page,
-      limit: typeof metaRecord.limit === 'number' ? metaRecord.limit : limit,
-      totalPages,
+      total: response.total,
+      page: response.page,
+      limit: response.size,
+      totalPages: Math.max(1, response.pages),
     },
-    categories,
   })
 }
 
 export async function createAdminService(
   payload: ServiceFormOutput
 ): Promise<Service> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(280)
-    return createMockService(payload)
-  }
-
-  const response = await api.post<unknown>('/services', {
-    title: payload.title,
+  const created = await servicesApi.createService({
     name: payload.title,
-    category: payload.category,
-    price: payload.price,
     description: payload.description,
-    isActive: payload.isAvailable,
-    isAvailable: payload.isAvailable,
+    category: payload.category.trim() || null,
+    price: payload.price,
+    duration_minutes: payload.durationMinutes,
+    is_available: payload.isAvailable,
   })
-  return serviceSchema.parse(
-    unwrapSinglePayload(response.data, ['service', 'data'])
-  )
+  return serviceSchema.parse(created)
 }
 
 export async function updateAdminService(
   serviceId: string,
   payload: ServiceFormOutput
 ): Promise<Service> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(280)
-    return updateMockService(serviceId, payload)
-  }
-
-  const response = await api.patch<unknown>(
-    `/services/${encodeURIComponent(serviceId)}`,
-    {
-      title: payload.title,
-      name: payload.title,
-      category: payload.category,
-      price: payload.price,
-      description: payload.description,
-      isActive: payload.isAvailable,
-      isAvailable: payload.isAvailable,
-    }
-  )
-  return serviceSchema.parse(
-    unwrapSinglePayload(response.data, ['service', 'data'])
-  )
+  const updated = await servicesApi.updateService(serviceId, {
+    name: payload.title,
+    description: payload.description,
+    category: payload.category.trim() || null,
+    price: payload.price,
+    duration_minutes: payload.durationMinutes,
+    is_available: payload.isAvailable,
+  })
+  return serviceSchema.parse(updated)
 }
 
-export async function toggleAdminServiceAvailability(
-  serviceId: string,
-  isAvailable: boolean
+export async function toggleAdminServiceActive(
+  serviceId: string
 ): Promise<Service> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(200)
-    return updateMockService(serviceId, { isAvailable })
-  }
-
-  const response = await api.patch<unknown>(
-    `/services/${encodeURIComponent(serviceId)}`,
-    {
-      isActive: isAvailable,
-      isAvailable,
-    }
-  )
-  return serviceSchema.parse(
-    unwrapSinglePayload(response.data, ['service', 'data'])
-  )
+  const updated = await servicesApi.toggleServiceActive(serviceId)
+  return serviceSchema.parse(updated)
 }
 
 export async function deleteAdminService(serviceId: string): Promise<void> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(260)
-    deleteMockService(serviceId)
-    return
-  }
-
-  await api.delete(`/services/${encodeURIComponent(serviceId)}`)
-}
-
-export async function fetchAdminUsers(): Promise<CurrentUser[]> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(200)
-    return getMockUsers()
-  }
-
-  const response = await api.get<unknown>('/admin/users')
-  const items = unwrapListPayload(response.data, [
-    'users',
-    'items',
-    'data',
-    'results',
-  ])
-  return usersListSchema.parse(items)
+  await servicesApi.deleteService(serviceId)
 }
 
 export async function updateAdminBookingStatus(
   bookingId: string,
-  nextStatus: BookingStatus,
-  reason?: string
+  nextStatus: BookingStatus
 ): Promise<Booking> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(260)
-    return updateMockBookingStatus(bookingId, nextStatus, reason)
-  }
-
-  const trimmedReason = reason?.trim()
-  const response = await api.patch<unknown>(
-    `/admin/bookings/${encodeURIComponent(bookingId)}/status`,
-    {
-      status: nextStatus,
-      ...(trimmedReason ? { reason: trimmedReason, note: trimmedReason } : {}),
-    }
-  )
-  return bookingSchema.parse(
-    unwrapSinglePayload(response.data, ['booking', 'data'])
-  )
+  const updated = await adminBookingsApi.updateBookingStatus(bookingId, {
+    status: nextStatus,
+  })
+  return bookingSchema.parse(updated)
 }
 
 export async function fetchAdminBookingsPage(
@@ -378,69 +183,48 @@ export async function fetchAdminBookingsPage(
 ): Promise<PaginatedBookingsResponse> {
   const page = params.page ?? 1
   const limit = params.limit ?? 8
-  const sortBy = params.sortBy ?? 'createdAt'
-  const sortOrder = params.sortOrder ?? 'desc'
+  const sort_by =
+    params.sortBy === 'scheduledAt' ? 'scheduled_at' : 'created_at'
+  const sort_order = params.sortOrder ?? 'desc'
+  const status =
+    params.status && params.status !== 'ALL' ? params.status : undefined
+  const dayBounds = params.date ? getLocalDayBoundsIso(params.date) : null
+  const keyword = params.search?.trim().toLowerCase() ?? ''
 
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(240)
-    const all = getMockBookings()
-    const keyword = params.search?.trim().toLowerCase() ?? ''
-
-    const filtered = all.filter((booking) => {
-      if (
-        params.status &&
-        params.status !== 'ALL' &&
-        booking.status !== params.status
-      ) {
-        return false
-      }
-
-      if (params.date) {
-        const parsed = new Date(booking.scheduledAt)
-        if (Number.isNaN(parsed.getTime())) return false
-        if (format(parsed, 'yyyy-MM-dd') !== params.date) {
-          return false
-        }
-      }
-
-      if (keyword) {
-        const haystack = [
-          booking.id,
-          booking.customerName,
-          booking.customerEmail,
-          booking.serviceTitle,
-          booking.serviceCategory ?? '',
-        ]
-          .join(' ')
-          .toLowerCase()
-        if (!haystack.includes(keyword)) {
-          return false
-        }
-      }
-
-      return true
+  if (keyword) {
+    // OpenAPI GET /api/v1/admin/bookings has no server-side text search parameter,
+    // so fetch up to max page size (100) and apply search filtering client-side.
+    const response = await adminBookingsApi.listAllBookings({
+      page: 1,
+      size: 100,
+      status,
+      date_from: dayBounds?.date_from,
+      date_to: dayBounds?.date_to,
+      sort_by,
+      sort_order,
     })
 
-    const sorted = [...filtered].sort((a, b) => {
-      const aDate =
-        sortBy === 'scheduledAt'
-          ? Date.parse(a.scheduledAt || a.createdAt || '') || 0
-          : Date.parse(a.createdAt || a.scheduledAt || '') || 0
-      const bDate =
-        sortBy === 'scheduledAt'
-          ? Date.parse(b.scheduledAt || b.createdAt || '') || 0
-          : Date.parse(b.createdAt || b.scheduledAt || '') || 0
-      const cmp = aDate - bDate
-      return sortOrder === 'asc' ? cmp : -cmp
+    const parsed = bookingsListSchema.parse(response.items)
+    const filtered = parsed.filter((booking) => {
+      const haystack = [
+        booking.id,
+        booking.customerName,
+        booking.customerEmail,
+        booking.serviceTitle,
+        booking.serviceCategory ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(keyword)
     })
 
-    const total = sorted.length
+    const total = filtered.length
     const totalPages = Math.max(1, Math.ceil(total / limit))
     const safePage = Math.min(page, totalPages)
     const start = (safePage - 1) * limit
 
     return paginatedBookingsResponseSchema.parse({
-      bookings: sorted.slice(start, start + limit),
+      bookings: filtered.slice(start, start + limit),
       meta: {
         total,
         page: safePage,
@@ -450,59 +234,23 @@ export async function fetchAdminBookingsPage(
     })
   }
 
-  const queryParams: Record<string, unknown> = {
+  const response = await adminBookingsApi.listAllBookings({
     page,
-    limit,
-    sortBy,
-    sortOrder,
-  }
-  if (params.status && params.status !== 'ALL') {
-    queryParams.status = params.status
-  }
-  if (params.date) {
-    queryParams.date = params.date
-  }
-  if (params.search?.trim()) {
-    queryParams.search = params.search.trim()
-  }
-
-  const response = await api.get<unknown>('/admin/bookings', {
-    params: queryParams,
+    size: limit,
+    status,
+    date_from: dayBounds?.date_from,
+    date_to: dayBounds?.date_to,
+    sort_by,
+    sort_order,
   })
-  const raw = response.data
-  const items = unwrapListPayload(raw, [
-    'bookings',
-    'items',
-    'data',
-    'results',
-  ])
-  const record =
-    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const metaRecord =
-    record.meta && typeof record.meta === 'object'
-      ? (record.meta as Record<string, unknown>)
-      : record.pagination && typeof record.pagination === 'object'
-        ? (record.pagination as Record<string, unknown>)
-        : {}
-
-  const total =
-    typeof metaRecord.total === 'number'
-      ? metaRecord.total
-      : typeof record.total === 'number'
-        ? record.total
-        : items.length
-  const totalPages =
-    typeof metaRecord.totalPages === 'number'
-      ? Math.max(1, metaRecord.totalPages)
-      : Math.max(1, Math.ceil(total / limit))
 
   return paginatedBookingsResponseSchema.parse({
-    bookings: items,
+    bookings: response.items,
     meta: {
-      total,
-      page: typeof metaRecord.page === 'number' ? metaRecord.page : page,
-      limit: typeof metaRecord.limit === 'number' ? metaRecord.limit : limit,
-      totalPages,
+      total: response.total,
+      page: response.page,
+      limit: response.size,
+      totalPages: Math.max(1, response.pages),
     },
   })
 }
@@ -510,20 +258,11 @@ export async function fetchAdminBookingsPage(
 export async function fetchAdminBookingById(
   bookingId: string
 ): Promise<Booking | null> {
-  if (USE_DUMMY_BACKEND) {
-    await mockDelay(180)
-    return getMockBookingById(bookingId)
-  }
-
   try {
-    const response = await api.get<unknown>(
-      `/admin/bookings/${encodeURIComponent(bookingId)}`
-    )
-    return bookingSchema.parse(
-      unwrapSinglePayload(response.data, ['booking', 'data'])
-    )
+    const booking = await bookingsApi.getBookingById(bookingId)
+    return bookingSchema.parse(booking)
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 404) {
+    if (isNotFoundError(error)) {
       return null
     }
     throw error

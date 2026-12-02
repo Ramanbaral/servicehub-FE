@@ -62,15 +62,13 @@ import {
   ALLOWED_STATUS_TRANSITIONS,
   fetchAdminBookings,
   fetchAdminServices,
-  fetchAdminUsers,
   updateAdminBookingStatus,
 } from '@/lib/admin'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import {
   type Booking,
   type BookingStatus,
-  type CurrentUser,
   type Service,
 } from '@/lib/schemas'
 
@@ -176,8 +174,9 @@ interface PendingConfirmation {
 
 function AdminDashboardPage() {
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [totalBookingsCount, setTotalBookingsCount] = useState(0)
   const [services, setServices] = useState<Service[]>([])
-  const [users, setUsers] = useState<CurrentUser[]>([])
+  const [totalServicesCount, setTotalServicesCount] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -194,15 +193,18 @@ function AdminDashboardPage() {
     setIsLoading(true)
     setErrorMessage(null)
     try {
-      const [bookingsData, servicesData, usersData] = await Promise.all([
+      const [bookingsResult, servicesResult] = await Promise.all([
         fetchAdminBookings(),
         fetchAdminServices(),
-        fetchAdminUsers(),
       ])
-      setBookings(bookingsData)
-      setServices(servicesData)
-      setUsers(usersData)
+      setBookings(bookingsResult.bookings)
+      setTotalBookingsCount(bookingsResult.totalCount)
+      setServices(servicesResult.services)
+      setTotalServicesCount(servicesResult.totalCount)
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setErrorMessage(
         getApiErrorMessage(
           error,
@@ -227,27 +229,33 @@ function AdminDashboardPage() {
       CANCELLED: 0,
     }
     let activeRevenue = 0
+    const uniqueCustomers = new Set<string>()
 
     for (const booking of bookings) {
       counts[booking.status] += 1
       if (booking.status !== 'CANCELLED') {
         activeRevenue += booking.price
       }
+      const customerKey = booking.customerId || booking.customerEmail
+      if (customerKey) {
+        uniqueCustomers.add(customerKey)
+      }
     }
 
-    const activeServicesCount = services.filter((s) => s.isAvailable).length
-    const customerCount = users.filter((u) => u.role === 'CUSTOMER').length
+    const activeServicesCount = services.filter(
+      (s) => s.isActive && s.isAvailable
+    ).length
 
     return {
-      totalBookings: bookings.length,
+      totalBookings: Math.max(totalBookingsCount, bookings.length),
+      sampledBookings: bookings.length,
       counts,
       activeRevenue,
       activeServicesCount,
-      totalServicesCount: services.length,
-      customerCount,
-      totalUsersCount: users.length,
+      totalServicesCount: Math.max(totalServicesCount, services.length),
+      customerCount: uniqueCustomers.size,
     }
-  }, [bookings, services, users])
+  }, [bookings, totalBookingsCount, services, totalServicesCount])
 
   const recentBookings = useMemo(() => bookings.slice(0, 6), [bookings])
   const catalogSnapshot = useMemo(() => services.slice(0, 5), [services])
@@ -264,6 +272,10 @@ function AdminDashboardPage() {
       setPendingConfirmation(null)
       await loadAdminOverview()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setPendingConfirmation(null)
+        return
+      }
       const msg = getApiErrorMessage(
         error,
         'Could not update booking status. Please try again.'
@@ -426,7 +438,7 @@ function AdminDashboardPage() {
             <Card className="border-emerald-200/70 dark:border-emerald-800/50">
               <CardHeader className="flex flex-row items-center justify-between pb-1">
                 <CardDescription className="font-medium text-foreground">
-                  Total Customers
+                  Booking Customers
                 </CardDescription>
                 <span className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
                   <Users className="size-4" aria-hidden="true" />
@@ -437,7 +449,7 @@ function AdminDashboardPage() {
                   {kpis.customerCount}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Out of {kpis.totalUsersCount} registered accounts
+                  Unique customers across {kpis.sampledBookings} loaded bookings
                 </p>
               </CardContent>
             </Card>
@@ -476,8 +488,8 @@ function AdminDashboardPage() {
               {STATUS_ORDER.map((status) => {
                 const count = kpis.counts[status]
                 const percent =
-                  kpis.totalBookings > 0
-                    ? Math.round((count / kpis.totalBookings) * 100)
+                  kpis.sampledBookings > 0
+                    ? Math.round((count / kpis.sampledBookings) * 100)
                     : 0
                 const badge = getStatusBadgeProps(status)
 
@@ -859,15 +871,17 @@ function AdminDashboardPage() {
                             {formatCurrency(service.price)}
                           </p>
                         </div>
-                        {service.isAvailable ? (
+                        {service.isActive && service.isAvailable ? (
                           <Badge
                             variant="outline"
                             className="border-emerald-200/70 bg-emerald-500/10 text-emerald-700 dark:border-emerald-800/50 dark:text-emerald-300"
                           >
                             Active
                           </Badge>
-                        ) : (
+                        ) : !service.isActive ? (
                           <Badge variant="secondary">Inactive</Badge>
+                        ) : (
+                          <Badge variant="secondary">Unavailable</Badge>
                         )}
                       </div>
                     </div>

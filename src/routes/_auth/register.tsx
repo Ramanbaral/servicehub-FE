@@ -1,8 +1,14 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+  Link,
+  createFileRoute,
+  redirect,
+  useNavigate,
+} from '@tanstack/react-router'
 import { AlertCircle, Eye, EyeOff, Lock, Mail, User } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
+import toast from 'react-hot-toast'
 import { z } from 'zod'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -28,10 +34,18 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { getApiErrorMessage } from '@/lib/api'
-import { registerUser } from '@/lib/auth'
+import { applyApiFormErrors, getApiErrorMessage } from '@/lib/api'
+import { ensureCurrentUser, getAuthState, registerUser } from '@/lib/auth'
 
 export const Route = createFileRoute('/_auth/register')({
+  beforeLoad: async () => {
+    const user = await ensureCurrentUser().catch(() => null)
+    if (user) {
+      throw redirect({
+        to: user.role === 'ADMIN' ? '/admin' : '/dashboard',
+      })
+    }
+  },
   component: RegisterPage,
 })
 
@@ -40,8 +54,8 @@ const registerSchema = z
     fullName: z
       .string()
       .trim()
-      .min(2, 'Please enter your full name (at least 2 characters).')
-      .max(100, 'Full name must be 100 characters or fewer.'),
+      .min(1, 'Please enter your full name.')
+      .max(150, 'Full name must be 150 characters or fewer.'),
     email: z
       .string()
       .trim()
@@ -82,13 +96,27 @@ function RegisterPage() {
   async function onSubmit(values: RegisterFormValues) {
     setErrorMessage(null)
     try {
-      await registerUser({
+      const user = await registerUser({
         fullName: values.fullName,
         email: values.email,
         password: values.password,
       })
-      void navigate({ to: '/dashboard' })
+      if (getAuthState().initialized && getAuthState().user) {
+        toast.success('Account created! Welcome to ServiceHub.')
+        void navigate({
+          to: user.role === 'ADMIN' ? '/admin' : '/dashboard',
+          replace: true,
+        })
+      } else {
+        toast.success('Account created! Please sign in to continue.')
+        void navigate({ to: '/login', replace: true })
+      }
     } catch (error) {
+      applyApiFormErrors(error, form.setError, {
+        full_name: 'fullName',
+        email: 'email',
+        password: 'password',
+      })
       setErrorMessage(
         getApiErrorMessage(error, 'Registration failed. Please try again.')
       )

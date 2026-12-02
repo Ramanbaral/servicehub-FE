@@ -1,8 +1,14 @@
 import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+    Link,
+    createFileRoute,
+    redirect,
+    useNavigate,
+} from '@tanstack/react-router'
 import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
+import toast from 'react-hot-toast'
 import { z } from 'zod'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -27,10 +33,18 @@ import {
     InputGroupButton,
     InputGroupInput,
 } from '@/components/ui/input-group'
-import { getApiErrorMessage } from '@/lib/api'
-import { loginUser } from '@/lib/auth'
+import { applyApiFormErrors, getApiErrorMessage } from '@/lib/api'
+import { ensureCurrentUser, loginUser } from '@/lib/auth'
 
 export const Route = createFileRoute('/_auth/login')({
+    beforeLoad: async () => {
+        const user = await ensureCurrentUser().catch(() => null)
+        if (user) {
+            throw redirect({
+                to: user.role === 'ADMIN' ? '/admin' : '/dashboard',
+            })
+        }
+    },
     component: LoginPage,
 })
 
@@ -65,8 +79,16 @@ function LoginPage() {
         setErrorMessage(null)
         try {
             const user = await loginUser(values)
-            void navigate({ to: user.role === 'ADMIN' ? '/admin' : '/dashboard' })
+            toast.success(`Welcome back, ${user.fullName}!`)
+            void navigate({
+                to: user.role === 'ADMIN' ? '/admin' : '/dashboard',
+                replace: true,
+            })
         } catch (error) {
+            applyApiFormErrors(error, form.setError, {
+                email: 'email',
+                password: 'password',
+            })
             setErrorMessage(
                 getApiErrorMessage(error, 'Sign in failed. Please try again.')
             )

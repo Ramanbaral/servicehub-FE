@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import axios from 'axios'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Activity,
   AlertCircle,
@@ -16,11 +14,12 @@ import {
   Eye,
   History,
   Layers,
+  Loader2,
   RefreshCw,
   Settings,
   Wrench,
 } from 'lucide-react'
-import { Controller, useForm } from 'react-hook-form'
+import toast from 'react-hot-toast'
 
 import { CreateBookingModal } from '@/components/bookings/create-booking-modal'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -43,11 +42,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  Field,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -58,8 +52,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Textarea } from '@/components/ui/textarea'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import {
   cancelBooking,
   fetchAvailableServices,
@@ -68,9 +61,7 @@ import {
 import {
   type Booking,
   type BookingStatus,
-  type CancelBookingFormValues,
   type Service,
-  cancelBookingSchema,
 } from '@/lib/schemas'
 
 export const Route = createFileRoute('/_customer/dashboard')({
@@ -153,7 +144,6 @@ function canCancelBooking(status: BookingStatus): boolean {
 
 function CustomerDashboardPage() {
   const { user } = Route.useRouteContext()
-  const navigate = useNavigate()
 
   const [bookings, setBookings] = useState<Booking[]>([])
   const [totalBookingsCount, setTotalBookingsCount] = useState(0)
@@ -163,14 +153,9 @@ function CustomerDashboardPage() {
   const [bannerMessage, setBannerMessage] = useState<string | null>(null)
 
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
   const [selectedService, setSelectedService] = useState<Service | null>(null)
-
-  const cancelForm = useForm<CancelBookingFormValues>({
-    resolver: zodResolver(cancelBookingSchema),
-    defaultValues: { reason: '' },
-    mode: 'onTouched',
-  })
 
   const loadDashboardData = useCallback(async () => {
     setIsLoading(true)
@@ -185,11 +170,7 @@ function CustomerDashboardPage() {
       setTotalBookingsCount(bookingsResult.totalCount)
       setServices(availableServices)
     } catch (error) {
-      if (
-        axios.isAxiosError(error) &&
-        (error.response?.status === 401 || error.response?.status === 403)
-      ) {
-        void navigate({ to: '/login' })
+      if (isUnauthorizedError(error)) {
         return
       }
       setErrorMessage(
@@ -201,7 +182,7 @@ function CustomerDashboardPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [navigate])
+  }, [])
 
   useEffect(() => {
     void loadDashboardData()
@@ -241,36 +222,42 @@ function CustomerDashboardPage() {
 
   function openCancelDialog(booking: Booking) {
     setCancelError(null)
-    cancelForm.reset({ reason: '' })
     setBookingToCancel(booking)
   }
 
   function closeCancelDialog(open: boolean) {
-    if (!open && !cancelForm.formState.isSubmitting) {
+    if (!open && !isCancelling) {
       setBookingToCancel(null)
       setCancelError(null)
-      cancelForm.reset({ reason: '' })
     }
   }
 
-  async function handleConfirmCancel(values: CancelBookingFormValues) {
+  async function handleConfirmCancel() {
     if (!bookingToCancel) return
     setCancelError(null)
+    setIsCancelling(true)
 
     try {
-      await cancelBooking(bookingToCancel.id, values)
+      await cancelBooking(bookingToCancel.id)
       const cancelledTitle = bookingToCancel.serviceTitle
       setBookingToCancel(null)
-      cancelForm.reset({ reason: '' })
-      setBannerMessage(`Booking for "${cancelledTitle}" has been cancelled.`)
+      const message = `Booking for "${cancelledTitle}" has been cancelled.`
+      setBannerMessage(message)
+      toast.success(message)
       await loadDashboardData()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setBookingToCancel(null)
+        return
+      }
       setCancelError(
         getApiErrorMessage(
           error,
           'Could not cancel this booking. Please try again.'
         )
       )
+    } finally {
+      setIsCancelling(false)
     }
   }
 
@@ -718,16 +705,12 @@ function CustomerDashboardPage() {
         onOpenChange={closeCancelDialog}
       >
         <AlertDialogContent className="sm:max-w-md">
-          <form
-            onSubmit={cancelForm.handleSubmit(handleConfirmCancel)}
-            noValidate
-            className="space-y-4"
-          >
+          <div className="space-y-4">
             <AlertDialogHeader>
               <AlertDialogTitle>Cancel this booking?</AlertDialogTitle>
               <AlertDialogDescription>
                 {bookingToCancel
-                  ? `You are about to cancel "${bookingToCancel.serviceTitle}" scheduled for ${formatBookingDateTime(bookingToCancel.scheduledAt, bookingToCancel.timeSlot)}.`
+                  ? `You are about to cancel "${bookingToCancel.serviceTitle}" scheduled for ${formatBookingDateTime(bookingToCancel.scheduledAt, bookingToCancel.timeSlot)}. Cancelled bookings cannot be reopened.`
                   : 'Confirm booking cancellation.'}
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -740,49 +723,27 @@ function CustomerDashboardPage() {
               </Alert>
             )}
 
-            <Controller
-              name="reason"
-              control={cancelForm.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="cancel-reason">
-                    Reason for cancellation (optional)
-                  </FieldLabel>
-                  <Textarea
-                    {...field}
-                    id="cancel-reason"
-                    rows={3}
-                    placeholder="Let us know why you need to cancel..."
-                    aria-invalid={fieldState.invalid}
-                    aria-describedby={
-                      fieldState.invalid ? 'cancel-reason-error' : undefined
-                    }
-                  />
-                  {fieldState.invalid && (
-                    <FieldError
-                      id="cancel-reason-error"
-                      errors={[fieldState.error]}
-                    />
-                  )}
-                </Field>
-              )}
-            />
-
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={cancelForm.formState.isSubmitting}>
+              <AlertDialogCancel disabled={isCancelling}>
                 Keep Booking
               </AlertDialogCancel>
               <Button
-                type="submit"
+                type="button"
                 variant="destructive"
-                disabled={cancelForm.formState.isSubmitting}
+                disabled={isCancelling}
+                onClick={() => void handleConfirmCancel()}
               >
-                {cancelForm.formState.isSubmitting
-                  ? 'Cancelling...'
-                  : 'Confirm Cancel'}
+                {isCancelling ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    Cancelling...
+                  </>
+                ) : (
+                  'Confirm Cancel'
+                )}
               </Button>
             </AlertDialogFooter>
-          </form>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
 

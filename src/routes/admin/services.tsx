@@ -71,9 +71,9 @@ import {
 import {
   deleteAdminService,
   fetchAdminServicesPage,
-  toggleAdminServiceAvailability,
+  toggleAdminServiceActive,
 } from '@/lib/admin'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import {
   type AdminServicesFilterFormValues,
@@ -223,6 +223,9 @@ function AdminServicesPage() {
         })
       }
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setErrorMessage(
         getApiErrorMessage(
           error,
@@ -313,19 +316,22 @@ function AdminServicesPage() {
     })
   }
 
-  async function handleToggleAvailability(service: Service, nextValue: boolean) {
+  async function handleToggleActive(service: Service) {
     setTogglingServiceId(service.id)
     try {
-      await toggleAdminServiceAvailability(service.id, nextValue)
+      const updated = await toggleAdminServiceActive(service.id)
       toast.success(
-        `"${service.title}" is now ${nextValue ? 'active' : 'deactivated'}.`
+        `"${updated.title}" is now ${updated.isActive ? 'active' : 'deactivated'}.`
       )
       await loadServices()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       toast.error(
         getApiErrorMessage(
           error,
-          'Could not update service availability. Please try again.'
+          'Could not update service status. Please try again.'
         )
       )
     } finally {
@@ -344,6 +350,10 @@ function AdminServicesPage() {
       toast.success(`Service "${deletedTitle}" has been deleted.`)
       await loadServices()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setServiceToDelete(null)
+        return
+      }
       setDeleteError(
         getApiErrorMessage(
           error,
@@ -730,17 +740,17 @@ function AdminServicesPage() {
                           {formatCurrency(service.price)}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Switch
-                              aria-label={`Toggle availability for ${service.title}`}
-                              checked={service.isAvailable}
+                              aria-label={`Toggle active status for ${service.title}`}
+                              checked={service.isActive}
                               disabled={isToggling}
                               className="data-checked:bg-emerald-600"
-                              onCheckedChange={(checked) =>
-                                void handleToggleAvailability(service, checked)
+                              onCheckedChange={() =>
+                                void handleToggleActive(service)
                               }
                             />
-                            {service.isAvailable ? (
+                            {service.isActive ? (
                               <Badge
                                 variant="outline"
                                 className="border-emerald-300/60 bg-emerald-500/15 text-emerald-700 dark:border-emerald-700/50 dark:text-emerald-300"
@@ -749,6 +759,11 @@ function AdminServicesPage() {
                               </Badge>
                             ) : (
                               <Badge variant="secondary">Inactive</Badge>
+                            )}
+                            {service.isActive && !service.isAvailable && (
+                              <Badge variant="outline" className="text-xs">
+                                Unavailable
+                              </Badge>
                             )}
                           </div>
                         </TableCell>
@@ -797,14 +812,9 @@ function AdminServicesPage() {
                                 <span>Edit Details &amp; Pricing</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() =>
-                                  void handleToggleAvailability(
-                                    service,
-                                    !service.isAvailable
-                                  )
-                                }
+                                onClick={() => void handleToggleActive(service)}
                               >
-                                {service.isAvailable ? (
+                                {service.isActive ? (
                                   <>
                                     <PowerOff aria-hidden="true" />
                                     <span>Deactivate</span>

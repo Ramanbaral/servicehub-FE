@@ -26,7 +26,11 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { createAdminService, updateAdminService } from '@/lib/admin'
-import { getApiErrorMessage } from '@/lib/api'
+import {
+  applyApiFormErrors,
+  getApiErrorMessage,
+  isUnauthorizedError,
+} from '@/lib/api'
 import {
   type Service,
   type ServiceFormInput,
@@ -77,6 +81,7 @@ export function ServiceFormDialog({
       title: '',
       category: '',
       price: '',
+      durationMinutes: 60,
       description: '',
       isAvailable: true,
     },
@@ -95,6 +100,7 @@ export function ServiceFormDialog({
         title: service.title,
         category: service.category ?? '',
         price: service.price.toFixed(2),
+        durationMinutes: service.durationMinutes,
         description: service.description ?? '',
         isAvailable: service.isAvailable,
       })
@@ -103,6 +109,7 @@ export function ServiceFormDialog({
         title: '',
         category: '',
         price: '',
+        durationMinutes: 60,
         description: '',
         isAvailable: true,
       })
@@ -136,6 +143,18 @@ export function ServiceFormDialog({
           : `Service "${saved.title}" has been added to the catalog.`
       )
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        onOpenChange(false)
+        return
+      }
+      applyApiFormErrors(error, form.setError, {
+        name: 'title',
+        category: 'category',
+        price: 'price',
+        duration_minutes: 'durationMinutes',
+        description: 'description',
+        is_available: 'isAvailable',
+      })
       setSubmitError(
         getApiErrorMessage(
           error,
@@ -273,7 +292,7 @@ export function ServiceFormDialog({
                       ref={field.ref}
                       type="number"
                       step="0.01"
-                      min="0.01"
+                      min="0"
                       inputMode="decimal"
                       disabled={isSubmitting}
                       value={
@@ -305,6 +324,51 @@ export function ServiceFormDialog({
             </div>
 
             <Controller
+              name="durationMinutes"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="service-form-duration">
+                    Estimated Duration (minutes)
+                  </FieldLabel>
+                  <Input
+                    id="service-form-duration"
+                    name={field.name}
+                    ref={field.ref}
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="1440"
+                    inputMode="numeric"
+                    disabled={isSubmitting}
+                    value={
+                      typeof field.value === 'string' ||
+                      typeof field.value === 'number'
+                        ? String(field.value)
+                        : ''
+                    }
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    placeholder="60"
+                    aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid
+                        ? 'service-form-duration-error'
+                        : undefined
+                    }
+                    className="h-10 focus-visible:border-emerald-600 focus-visible:ring-emerald-600/30"
+                  />
+                  {fieldState.invalid && (
+                    <FieldError
+                      id="service-form-duration-error"
+                      errors={[fieldState.error]}
+                    />
+                  )}
+                </Field>
+              )}
+            />
+
+            <Controller
               name="description"
               control={form.control}
               render={({ field, fieldState }) => (
@@ -327,7 +391,7 @@ export function ServiceFormDialog({
                     className="focus-visible:border-emerald-600 focus-visible:ring-emerald-600/30"
                   />
                   <FieldDescription id="service-form-desc-hint">
-                    Minimum 10 characters ({field.value.length}/2000)
+                    Required ({field.value.length}/2000)
                   </FieldDescription>
                   {fieldState.invalid && (
                     <FieldError

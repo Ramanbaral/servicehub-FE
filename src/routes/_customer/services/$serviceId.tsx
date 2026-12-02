@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { fetchServiceById } from '@/lib/bookings'
 import {
   type Service,
@@ -93,6 +93,9 @@ function ServiceDetailsPage() {
       }
       setService(result)
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setService(null)
       setErrorMessage(
         getApiErrorMessage(

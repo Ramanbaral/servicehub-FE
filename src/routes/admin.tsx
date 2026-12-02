@@ -11,13 +11,13 @@ import {
   AlertCircle,
   CalendarDays,
   LayoutDashboard,
-  Leaf,
   LogOut,
   RefreshCw,
   ShieldCheck,
   Users,
   Wrench,
 } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -31,23 +31,23 @@ import {
 } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { getApiErrorMessage } from '@/lib/api'
-import { USE_DUMMY_BACKEND, fetchCurrentUser, logoutUser } from '@/lib/auth'
-import { DEFAULT_ADMIN, getMockUser } from '@/lib/mock-db'
+import {
+  ensureCurrentUser,
+  logoutUser,
+  verifyAdminAccess,
+} from '@/lib/auth'
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async () => {
-    if (USE_DUMMY_BACKEND) {
-      const current = getMockUser()
-      return {
-        user: current?.role === 'ADMIN' ? current : DEFAULT_ADMIN,
-      }
-    }
-
-    const user = await fetchCurrentUser()
+    const user = await ensureCurrentUser()
     if (!user) {
       throw redirect({ to: '/login' })
     }
     if (user.role !== 'ADMIN') {
+      throw redirect({ to: '/dashboard' })
+    }
+    const isVerifiedAdmin = await verifyAdminAccess(user.id)
+    if (!isVerifiedAdmin) {
       throw redirect({ to: '/dashboard' })
     }
     return { user }
@@ -134,11 +134,12 @@ function AdminLayout() {
     setIsLoggingOut(true)
     try {
       await logoutUser()
+      toast.success('Signed out successfully.')
     } catch {
       // Proceed to login even if session already expired
     } finally {
       setIsLoggingOut(false)
-      void navigate({ to: '/login' })
+      void navigate({ to: '/login', replace: true })
     }
   }
 

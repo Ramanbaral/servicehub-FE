@@ -40,7 +40,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { fetchServices } from '@/lib/bookings'
 import {
   type PaginatedServicesResponse,
@@ -168,6 +168,9 @@ function ServicesListingPage() {
         })
       }
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setErrorMessage(
         getApiErrorMessage(
           error,

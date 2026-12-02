@@ -11,12 +11,12 @@ import {
   AlertCircle,
   CalendarDays,
   LayoutDashboard,
-  Leaf,
   LogOut,
   RefreshCw,
   User,
   Wrench,
 } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -24,16 +24,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { getApiErrorMessage } from '@/lib/api'
-import { USE_DUMMY_BACKEND, fetchCurrentUser, logoutUser } from '@/lib/auth'
-import { DEFAULT_CUSTOMER, getMockUser } from '@/lib/mock-db'
+import { ensureCurrentUser, logoutUser } from '@/lib/auth'
 
 export const Route = createFileRoute('/_customer')({
   beforeLoad: async () => {
-    if (USE_DUMMY_BACKEND) {
-      return { user: getMockUser() ?? DEFAULT_CUSTOMER }
-    }
-
-    const user = await fetchCurrentUser()
+    const user = await ensureCurrentUser()
     if (!user) {
       throw redirect({ to: '/login' })
     }
@@ -107,11 +102,12 @@ function CustomerLayout() {
     setIsLoggingOut(true)
     try {
       await logoutUser()
+      toast.success('Signed out successfully.')
     } catch {
       // Proceed to login even if session already expired
     } finally {
       setIsLoggingOut(false)
-      void navigate({ to: '/login' })
+      void navigate({ to: '/login', replace: true })
     }
   }
 

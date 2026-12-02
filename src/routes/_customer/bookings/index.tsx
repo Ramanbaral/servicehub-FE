@@ -47,12 +47,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -73,8 +67,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import {
   cancelBooking,
   fetchBookingById,
@@ -88,11 +81,9 @@ import {
   type BookingStatusFilter,
   type BookingsFilterFormValues,
   type BookingsSearchParams,
-  type CancelBookingFormValues,
   type PaginatedBookingsResponse,
   bookingsFilterFormSchema,
   bookingsSearchSchema,
-  cancelBookingSchema,
 } from '@/lib/schemas'
 
 export const Route = createFileRoute('/_customer/bookings/')({
@@ -246,6 +237,7 @@ function MyBookingsPage() {
   const [detailError, setDetailError] = useState<string | null>(null)
 
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -254,12 +246,6 @@ function MyBookingsPage() {
     resolver: zodResolver(bookingsFilterFormSchema),
     defaultValues: toFilterFormValues(searchParams),
     mode: 'onChange',
-  })
-
-  const cancelForm = useForm<CancelBookingFormValues>({
-    resolver: zodResolver(cancelBookingSchema),
-    defaultValues: { reason: '' },
-    mode: 'onTouched',
   })
 
   useEffect(() => {
@@ -281,6 +267,9 @@ function MyBookingsPage() {
       const response = await fetchBookingsPage(searchParams)
       setData(response)
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setErrorMessage(
         getApiErrorMessage(
           error,
@@ -394,35 +383,39 @@ function MyBookingsPage() {
   function openCancelDialog(booking: Booking) {
     setDetailBooking(null)
     setCancelError(null)
-    cancelForm.reset({ reason: '' })
     setBookingToCancel(booking)
   }
 
   function closeCancelDialog(open: boolean) {
-    if (!open && !cancelForm.formState.isSubmitting) {
+    if (!open && !isCancelling) {
       setBookingToCancel(null)
       setCancelError(null)
-      cancelForm.reset({ reason: '' })
     }
   }
 
-  async function handleConfirmCancel(values: CancelBookingFormValues) {
+  async function handleConfirmCancel() {
     if (!bookingToCancel) return
     setCancelError(null)
+    setIsCancelling(true)
     try {
-      await cancelBooking(bookingToCancel.id, values)
+      await cancelBooking(bookingToCancel.id)
       const cancelledTitle = bookingToCancel.serviceTitle
       setBookingToCancel(null)
-      cancelForm.reset({ reason: '' })
       toast.success(`Booking for "${cancelledTitle}" has been cancelled.`)
       await loadBookings()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setBookingToCancel(null)
+        return
+      }
       setCancelError(
         getApiErrorMessage(
           error,
           'Could not cancel this booking. Please try again.'
         )
       )
+    } finally {
+      setIsCancelling(false)
     }
   }
 
@@ -1007,11 +1000,7 @@ function MyBookingsPage() {
         onOpenChange={closeCancelDialog}
       >
         <AlertDialogContent className="sm:max-w-md">
-          <form
-            onSubmit={cancelForm.handleSubmit(handleConfirmCancel)}
-            noValidate
-            className="space-y-4"
-          >
+          <div className="space-y-4">
             <AlertDialogHeader>
               <AlertDialogTitle>Cancel this booking?</AlertDialogTitle>
               <AlertDialogDescription>
@@ -1029,51 +1018,17 @@ function MyBookingsPage() {
               </Alert>
             )}
 
-            <Controller
-              name="reason"
-              control={cancelForm.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="bookings-cancel-reason">
-                    Reason for cancellation (optional)
-                  </FieldLabel>
-                  <Textarea
-                    {...field}
-                    id="bookings-cancel-reason"
-                    rows={3}
-                    disabled={cancelForm.formState.isSubmitting}
-                    placeholder="Let us know why you need to cancel..."
-                    aria-invalid={fieldState.invalid}
-                    aria-describedby={
-                      fieldState.invalid
-                        ? 'bookings-cancel-hint bookings-cancel-error'
-                        : 'bookings-cancel-hint'
-                    }
-                    className="focus-visible:border-emerald-600 focus-visible:ring-emerald-600/30"
-                  />
-                  <FieldDescription id="bookings-cancel-hint">
-                    Optional ({(field.value ?? '').length}/300 characters)
-                  </FieldDescription>
-                  {fieldState.invalid && (
-                    <FieldError
-                      id="bookings-cancel-error"
-                      errors={[fieldState.error]}
-                    />
-                  )}
-                </Field>
-              )}
-            />
-
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={cancelForm.formState.isSubmitting}>
+              <AlertDialogCancel disabled={isCancelling}>
                 Keep Booking
               </AlertDialogCancel>
               <Button
-                type="submit"
+                type="button"
                 variant="destructive"
-                disabled={cancelForm.formState.isSubmitting}
+                disabled={isCancelling}
+                onClick={() => void handleConfirmCancel()}
               >
-                {cancelForm.formState.isSubmitting ? (
+                {isCancelling ? (
                   <>
                     <Loader2
                       className="size-4 animate-spin"
@@ -1086,7 +1041,7 @@ function MyBookingsPage() {
                 )}
               </Button>
             </AlertDialogFooter>
-          </form>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
     </div>

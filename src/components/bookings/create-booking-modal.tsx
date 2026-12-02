@@ -45,7 +45,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
-import { getApiErrorMessage } from '@/lib/api'
+import { applyApiFormErrors, getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { createBooking } from '@/lib/bookings'
 import { formatCurrency } from '@/lib/format'
 import {
@@ -148,10 +148,9 @@ export function CreateBookingModal({
       TIME_SLOT_LABELS.get(values.bookingTime) ?? values.bookingTime
 
     try {
-      const created = await createBooking(service, {
+      const created = await createBooking({
         serviceId: service.id,
         scheduledAt: scheduledDateTime.toISOString(),
-        timeSlot: timeLabel,
         notes: values.notes || undefined,
       })
 
@@ -190,6 +189,14 @@ export function CreateBookingModal({
         </div>
       ))
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        onOpenChange(false)
+        return
+      }
+      applyApiFormErrors(error, form.setError, {
+        scheduled_at: 'bookingTime',
+        notes: 'notes',
+      })
       setSubmitError(
         getApiErrorMessage(
           error,
@@ -416,7 +423,7 @@ export function CreateBookingModal({
                     className="focus-visible:border-emerald-600 focus-visible:ring-emerald-600/30"
                   />
                   <FieldDescription id="booking-notes-hint">
-                    Optional ({(field.value ?? '').length}/500 characters)
+                    Optional ({(field.value ?? '').length}/1000 characters)
                   </FieldDescription>
                   {fieldState.invalid && (
                     <FieldError

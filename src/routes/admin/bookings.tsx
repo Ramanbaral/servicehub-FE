@@ -66,12 +66,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -97,17 +91,15 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import {
   ALLOWED_STATUS_TRANSITIONS,
   fetchAdminBookingById,
   fetchAdminBookingsPage,
   updateAdminBookingStatus,
 } from '@/lib/admin'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, isUnauthorizedError } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import {
-  type AdminBookingStatusNoteValues,
   type AdminBookingsFilterFormValues,
   type AdminBookingsSearchParams,
   type AdminBookingsSortOption,
@@ -115,7 +107,6 @@ import {
   type BookingStatus,
   type BookingStatusFilter,
   type PaginatedBookingsResponse,
-  adminBookingStatusNoteSchema,
   adminBookingsFilterFormSchema,
   adminBookingsSearchSchema,
 } from '@/lib/schemas'
@@ -335,6 +326,7 @@ function AdminBookingsPage() {
 
   const [pendingTransition, setPendingTransition] =
     useState<PendingTransition | null>(null)
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const [transitionError, setTransitionError] = useState<string | null>(null)
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -343,12 +335,6 @@ function AdminBookingsPage() {
     resolver: zodResolver(adminBookingsFilterFormSchema),
     defaultValues: toFilterFormValues(searchParams),
     mode: 'onChange',
-  })
-
-  const transitionForm = useForm<AdminBookingStatusNoteValues>({
-    resolver: zodResolver(adminBookingStatusNoteSchema),
-    defaultValues: { reason: '' },
-    mode: 'onTouched',
   })
 
   useEffect(() => {
@@ -370,6 +356,9 @@ function AdminBookingsPage() {
       const response = await fetchAdminBookingsPage(searchParams)
       setData(response)
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        return
+      }
       setErrorMessage(
         getApiErrorMessage(
           error,
@@ -475,9 +464,21 @@ function AdminBookingsPage() {
     try {
       const fresh = await fetchAdminBookingById(booking.id)
       if (fresh) {
-        setDetailBooking(fresh)
+        setDetailBooking({
+          ...fresh,
+          customerId: fresh.customerId ?? booking.customerId,
+          customerName:
+            fresh.customerId || fresh.customerEmail
+              ? fresh.customerName
+              : booking.customerName,
+          customerEmail: fresh.customerEmail || booking.customerEmail,
+        })
       }
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setDetailBooking(null)
+        return
+      }
       setDetailError(
         getApiErrorMessage(
           error,
@@ -492,42 +493,45 @@ function AdminBookingsPage() {
   function openTransitionDialog(booking: Booking, nextStatus: BookingStatus) {
     setDetailBooking(null)
     setTransitionError(null)
-    transitionForm.reset({ reason: '' })
     setPendingTransition({ booking, nextStatus })
   }
 
   function closeTransitionDialog(open: boolean) {
-    if (!open && !transitionForm.formState.isSubmitting) {
+    if (!open && !isUpdatingStatus) {
       setPendingTransition(null)
       setTransitionError(null)
-      transitionForm.reset({ reason: '' })
     }
   }
 
-  async function handleConfirmTransition(values: AdminBookingStatusNoteValues) {
+  async function handleConfirmTransition() {
     if (!pendingTransition) return
     setTransitionError(null)
+    setIsUpdatingStatus(true)
 
     try {
       await updateAdminBookingStatus(
         pendingTransition.booking.id,
-        pendingTransition.nextStatus,
-        values.reason
+        pendingTransition.nextStatus
       )
       const badge = getStatusBadgeProps(pendingTransition.nextStatus)
       toast.success(
         `Booking #${pendingTransition.booking.id} updated to ${badge.label}.`
       )
       setPendingTransition(null)
-      transitionForm.reset({ reason: '' })
       await loadBookings()
     } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setPendingTransition(null)
+        return
+      }
       setTransitionError(
         getApiErrorMessage(
           error,
           'Failed to update booking status. Please try again.'
         )
       )
+    } finally {
+      setIsUpdatingStatus(false)
     }
   }
 
@@ -1270,11 +1274,7 @@ function AdminBookingsPage() {
       >
         <AlertDialogContent className="sm:max-w-md">
           {pendingTransition && (
-            <form
-              onSubmit={transitionForm.handleSubmit(handleConfirmTransition)}
-              noValidate
-              className="space-y-4"
-            >
+            <div className="space-y-4">
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   Confirm status change?
@@ -1311,49 +1311,12 @@ function AdminBookingsPage() {
                 </Alert>
               )}
 
-              <Controller
-                name="reason"
-                control={transitionForm.control}
-                render={({ field, fieldState }) => (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="admin-status-note">
-                      Admin note / reason (optional)
-                    </FieldLabel>
-                    <Textarea
-                      {...field}
-                      id="admin-status-note"
-                      rows={3}
-                      disabled={transitionForm.formState.isSubmitting}
-                      placeholder="Add an optional internal or customer-facing note for this status update..."
-                      aria-invalid={fieldState.invalid}
-                      aria-describedby={
-                        fieldState.invalid
-                          ? 'admin-status-note-hint admin-status-note-error'
-                          : 'admin-status-note-hint'
-                      }
-                      className="focus-visible:border-emerald-600 focus-visible:ring-emerald-600/30"
-                    />
-                    <FieldDescription id="admin-status-note-hint">
-                      Optional ({(field.value ?? '').length}/300 characters)
-                    </FieldDescription>
-                    {fieldState.invalid && (
-                      <FieldError
-                        id="admin-status-note-error"
-                        errors={[fieldState.error]}
-                      />
-                    )}
-                  </Field>
-                )}
-              />
-
               <AlertDialogFooter>
-                <AlertDialogCancel
-                  disabled={transitionForm.formState.isSubmitting}
-                >
+                <AlertDialogCancel disabled={isUpdatingStatus}>
                   Go Back
                 </AlertDialogCancel>
                 <Button
-                  type="submit"
+                  type="button"
                   variant={
                     getTransitionMeta(pendingTransition.nextStatus).destructive
                       ? 'destructive'
@@ -1364,9 +1327,10 @@ function AdminBookingsPage() {
                       ? undefined
                       : 'bg-emerald-600 text-white hover:bg-emerald-700'
                   }
-                  disabled={transitionForm.formState.isSubmitting}
+                  disabled={isUpdatingStatus}
+                  onClick={() => void handleConfirmTransition()}
                 >
-                  {transitionForm.formState.isSubmitting ? (
+                  {isUpdatingStatus ? (
                     <>
                       <Loader2
                         className="size-4 animate-spin"
@@ -1379,7 +1343,7 @@ function AdminBookingsPage() {
                   )}
                 </Button>
               </AlertDialogFooter>
-            </form>
+            </div>
           )}
         </AlertDialogContent>
       </AlertDialog>
