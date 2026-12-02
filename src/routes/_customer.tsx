@@ -126,9 +126,6 @@ function CustomerLayout() {
               nativeButton={false}
               render={<Link to="/dashboard" />}
             >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/20">
-                <Leaf className="size-4" aria-hidden="true" />
-              </span>
               <span className="text-base font-semibold tracking-tight text-foreground">
                 ServiceHub
               </span>
@@ -176,9 +173,9 @@ function CustomerLayout() {
             </div>
             <Separator orientation="vertical" className="hidden h-5 sm:block" />
             <Button
-              variant="outline"
+              variant="destructive"
               size="sm"
-              className="gap-1.5 border-emerald-200/70 hover:bg-emerald-500/10 hover:text-emerald-700 dark:border-emerald-800/50 dark:hover:text-emerald-400"
+              className="gap-1.5 border-destructive/25"
               disabled={isLoggingOut}
               onClick={handleLogout}
             >
